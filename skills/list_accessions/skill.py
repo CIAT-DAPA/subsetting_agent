@@ -19,7 +19,7 @@ import pandas as pd
 from core.config import get_settings
 from core.logger import get_logger
 from core.session import SessionPaths
-from core.state import SessionState, SourceMode
+from core.state import LITERATURE_ACCESSIONS_KEY, SessionState, SourceMode
 from sdks.subsetting import add_cellid_column
 from sdks.genesys import (
     AccessionFilter,
@@ -72,7 +72,9 @@ class ListAccessionsSkill(Skill):
         "source='genesys' with structured criteria (crop, genus, species, "
         "country_of_origin, institute_code, samp_stat, accession_numbers, text) when "
         "the user gives no file and wants accessions from Genesys PGR; at least one "
-        "criterion is required. Calling it again replaces the current lists."
+        "criterion is required. To load the accessions found by the last "
+        "literature_search discover, use source='genesys' with from_literature=true "
+        "and no other criterion. Calling it again replaces the current lists."
     )
     parameters: dict[str, Any] = {
         "type": "object",
@@ -140,6 +142,13 @@ class ListAccessionsSkill(Skill):
                 "items": {"type": "string"},
                 "description": "Exact accession numbers to retrieve, e.g. ['G50001'].",
             },
+            "from_literature": {
+                "type": "boolean",
+                "description": (
+                    "true to load exactly the accessions found in Genesys by the last "
+                    "literature_search discover (genesys mode). Do not add text or other criteria."
+                ),
+            },
             "text": {
                 "type": "string",
                 "description": "Free-text keywords searched across the accession database.",
@@ -191,6 +200,7 @@ class ListAccessionsSkill(Skill):
         query: str | None = None,
         historic: bool | str | None = None,
         max_records: int | str | None = None,
+        from_literature: bool | str | None = None,
         **_: Any,
     ) -> dict[str, Any]:
         """Dispatch to the local or Genesys loader.
@@ -214,6 +224,8 @@ class ListAccessionsSkill(Skill):
             query: Deprecated alias of ``text``.
             historic: Restrict to historical records (genesys mode).
             max_records: Download cap (genesys mode).
+            from_literature: Load the accessions kept by the last literature
+                discovery instead of the other criteria (genesys mode).
             **_: Extra arguments sent by the model are ignored.
 
         Returns:
@@ -225,6 +237,31 @@ class ListAccessionsSkill(Skill):
         # Route by mode; anything else is a model mistake we report explicitly.
         if mode == SourceMode.LOCAL.value:
             return self._run_local(state, paths, file_path, sheet_name, coordinate_hint)
+
+        if as_bool(from_literature):
+            found = state.extras.get(LITERATURE_ACCESSIONS_KEY) or {}
+
+            if not found.get("accession_numbers"):
+                return self.error(
+                    "No accessions from a literature search are available in this session. "
+                    "Run literature_search with action='discover' first."
+                )
+
+            # Exactly the accessions validated in Genesys: other criteria would change the set.
+            return self._run_genesys(
+                state,
+                crop=None,
+                genus=found.get("genus") or None,
+                species=None,
+                country_of_origin=None,
+                institute_code=None,
+                samp_stat=None,
+                accession_numbers=found["accession_numbers"],
+                text=None,
+                historic=None,
+                max_records=as_int(max_records),
+                coordinate_hint=coordinate_hint,
+            )
 
         if mode == SourceMode.GENESYS.value:
             return self._run_genesys(

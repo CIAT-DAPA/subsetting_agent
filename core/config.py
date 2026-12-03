@@ -66,8 +66,11 @@ class Settings(BaseSettings):
         subsetting_access_token: JWT tried as ``Bearer`` header and then as ``access_token`` cookie.
         subsetting_timeout: HTTP timeout in seconds (clustering can be slow).
         subsetting_default_period: Indicator period label used by default (``mean``).
-        openalex_api_url: Base URL of the OpenAlex API.
+        openalex_api_url: Full URL of the OpenAlex works endpoint (``.../works``).
+        openalex_api_key: OpenAlex API key, sent as ``Authorization: Bearer <key>``.
         openalex_mailto: Contact email for the OpenAlex polite pool (optional).
+        openalex_timeout: HTTP timeout in seconds for OpenAlex requests.
+        openalex_content_url: Base URL of the OpenAlex full-text content endpoint.
         log_level: Logging level name (``DEBUG``, ``INFO``...).
         grid: Nested raster grid settings.
     """
@@ -109,8 +112,11 @@ class Settings(BaseSettings):
     subsetting_access_token: str | None = None
     subsetting_timeout: float = 120.0
     subsetting_default_period: str = "mean"
-    openalex_api_url: str = "https://api.openalex.org"
+    openalex_api_url: str = "https://api.openalex.org/works"
+    openalex_api_key: str | None = None
     openalex_mailto: str | None = None
+    openalex_timeout: float = 30.0
+    openalex_content_url: str = "https://content.openalex.org/works"
 
     # --- Logging -------------------------------------------------------------
     log_level: str = "INFO"
