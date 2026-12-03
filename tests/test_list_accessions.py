@@ -13,7 +13,7 @@ import pytest
 from agent.skill_registry import SkillRegistry
 from agent.subsetting_agent import OUTPUT_FILES_KEY, SubsettingAgent
 from core.session import SessionManager, SessionPaths
-from core.state import CANDIDATE_EXTRA_COLUMNS, SessionState, SourceMode
+from core.state import CANDIDATE_EXTRA_COLUMNS, LITERATURE_ACCESSIONS_KEY, SessionState, SourceMode
 from sdks.genesys import ApiTokenAuth, GenesysClient
 from skills.export_list.skill import ExportListSkill
 from skills.list_accessions.loaders import detect_coordinate_columns, normalize_columns
@@ -174,6 +174,13 @@ def test_export_list_writes_csv_and_reports_output_files(session) -> None:
     assert "cluster_climate" not in pd.read_csv(original[OUTPUT_FILES_KEY][0]).columns
 
 
+def test_export_literature_without_discovery(session) -> None:
+    """which='literature' before any discovery explains what to do."""
+    state, paths, _ = session
+    result = ExportListSkill().run(state, paths, which="literature")
+    assert result["status"] == "error" and "discover" in result["message"]
+
+
 def test_export_list_without_data_and_unknown_list(session) -> None:
     """Exporting before loading, or an unknown list, returns an error."""
     state, paths, manager = session
@@ -325,6 +332,29 @@ def test_genesys_mode_loads_lists(session) -> None:
     body = json.loads(requests[-1].content)
     assert body == result["filter"]
     assert requests[-1].headers["Authorization"] == "API-Token token"
+
+
+def test_genesys_mode_loads_accessions_from_literature(session) -> None:
+    """from_literature loads exactly the accessions kept by literature_search, ignoring text."""
+    state, paths, _ = session
+    client, requests = _mock_genesys_client(total=2)
+    skill = ListAccessionsSkill(client_factory=lambda: client)
+
+    missing = skill.run(state, paths, source="genesys", from_literature=True)
+    assert missing["status"] == "error" and "discover" in missing["message"]
+    assert not state.has_data
+
+    state.extras[LITERATURE_ACCESSIONS_KEY] = {
+        "query": "bean anthracnose", "accession_numbers": ["G00000", "G00001"], "genus": ["Phaseolus"],
+    }
+    # The model may still add a text query: it must not turn into a keyword search.
+    result = skill.run(state, paths, source="genesys", from_literature="true", query="anthracnose resistance")
+
+    assert result["status"] == "ok" and result["accessions"] == 2
+    body = json.loads(requests[-1].content)
+    assert body["taxonomy"] == {"genus": ["Phaseolus"]}
+    assert sorted(body["accessionNumbers"]) == ["G00000", "G00001"]
+    assert "_text" not in body
 
 
 def test_genesys_mode_reports_truncation(session) -> None:
