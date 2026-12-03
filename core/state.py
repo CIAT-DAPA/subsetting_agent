@@ -36,6 +36,14 @@ CANDIDATE_EXTRA_COLUMNS: tuple[str, ...] = (
     "cluster_climate",
 )
 
+# Key of ``SessionState.extras`` holding the accessions found by the last
+# literature discovery: ``{"query", "accession_numbers", "genus", "rows"}``.
+# ``accession_numbers``/``genus`` are the codes confirmed in Genesys, loaded with
+# ``list_accessions(from_literature=true)``; ``rows`` is the FULL list (one row
+# per code, in Genesys or not, breeding lines included) downloaded with
+# ``export_list(which="literature")``. Tool results do not reach the next turn.
+LITERATURE_ACCESSIONS_KEY = "literature_accessions"
+
 
 class SourceMode(str, Enum):
     """Origin of the accession data loaded in the session."""
@@ -256,6 +264,7 @@ class SessionState:
             return (
                 "No accession list has been loaded yet. "
                 f"Uploaded files available in this session: {files}."
+                f"{self._literature_context()}"
             )
 
         columns = ", ".join(str(column) for column in self.candidate_list.columns)
@@ -269,7 +278,24 @@ class SessionState:
             f"Candidate list columns: {columns}. "
             f"Climate indicators in memory: {indicators}. "
             f"Uploaded files: {files}."
+            f"{self._literature_context()}"
         )
+
+    def _literature_context(self) -> str:
+        """Sentence about the accessions kept from the last literature discovery."""
+        found = self.extras.get(LITERATURE_ACCESSIONS_KEY)
+        if not found or not found.get("rows"):
+            return ""
+
+        in_genesys = len(found.get("accession_numbers") or [])
+        text = (
+            f" Last literature discovery ('{found.get('query', '')}') found "
+            f"{len(found['rows'])} accession codes ({in_genesys} in Genesys); "
+            "the full list is downloaded with export_list which='literature'"
+        )
+        if in_genesys:
+            text += "; the Genesys ones are loaded with list_accessions source='genesys' from_literature=true"
+        return text + "."
 
 
 class SessionStore:
